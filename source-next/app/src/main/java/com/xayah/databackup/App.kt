@@ -19,19 +19,19 @@ import com.xayah.databackup.data.NetworkRepository
 import com.xayah.databackup.data.RestoreProcessRepository
 import com.xayah.databackup.data.RestoreRepository
 import com.xayah.databackup.data.RusticRepository
+import com.xayah.databackup.data.TaskRepository
 import com.xayah.databackup.data.TranslatorRepository
 import com.xayah.databackup.feature.about.TranslatorsViewModel
 import com.xayah.databackup.feature.backup.BackupConfigViewModel
 import com.xayah.databackup.feature.backup.BackupLibraryViewModel
+import com.xayah.databackup.feature.backup.BackupProcessViewModel
 import com.xayah.databackup.feature.backup.BackupSetupViewModel
 import com.xayah.databackup.feature.backup.NewBackupViewModel
 import com.xayah.databackup.feature.backup.apps.AppsViewModel
-import com.xayah.databackup.feature.backup.archive.BackupProcessViewModel
 import com.xayah.databackup.feature.backup.call_logs.CallLogsViewModel
 import com.xayah.databackup.feature.backup.contacts.ContactsViewModel
 import com.xayah.databackup.feature.backup.messages.MessagesViewModel
 import com.xayah.databackup.feature.backup.networks.NetworksViewModel
-import com.xayah.databackup.feature.backup.rustic.RusticBackupProcessViewModel
 import com.xayah.databackup.feature.dashboard.DashboardViewModel
 import com.xayah.databackup.feature.restore.RestoreProcessViewModel
 import com.xayah.databackup.feature.restore.RestoreSetupViewModel
@@ -90,17 +90,19 @@ class App : Application(), SingletonImageLoader.Factory {
         singleOf(::BackupSerializationHelper)
         singleOf(::BackupMetadataHelper)
 
+        singleOf(::TaskRepository)
+
         // Backup backends and execution
         singleOf(::ArchiveBackupAppsHelper)
         singleOf(::ArchiveBackupHelper)
         singleOf(::RusticBackupSourceHelper)
         singleOf(::RusticBackupHelper)
-        single { BackupProcessRepository(get<ArchiveBackupHelper>(), get<RusticBackupHelper>(), get()) }
+        single { BackupProcessRepository(get<ArchiveBackupHelper>(), get<RusticBackupHelper>(), get(), get()) }
 
         // Restore backends and execution
         singleOf(::ArchiveRestoreHelper)
         singleOf(::RusticRestoreHelper)
-        single { RestoreProcessRepository(get<RusticRestoreHelper>(), get<ArchiveRestoreHelper>()) }
+        single { RestoreProcessRepository(get<RusticRestoreHelper>(), get<ArchiveRestoreHelper>(), get()) }
         // Each restore navigation entry owns its selection and pending request.
         factory { RestoreRepository(get(), get(), get()) }
 
@@ -115,7 +117,6 @@ class App : Application(), SingletonImageLoader.Factory {
         viewModelOf(::CallLogsViewModel)
         viewModelOf(::MessagesViewModel)
         viewModel { parameters -> BackupProcessViewModel(get(), parameters.get()) }
-        viewModel { parameters -> RusticBackupProcessViewModel(get(), parameters.get()) }
 
         // Restore screens
         viewModelOf(::RestoreViewModel)
@@ -125,7 +126,7 @@ class App : Application(), SingletonImageLoader.Factory {
         viewModelOf(::RestoreCallLogsViewModel)
         viewModelOf(::RestoreMessagesViewModel)
         viewModelOf(::RestoreSetupViewModel)
-        viewModelOf(::RestoreProcessViewModel)
+        viewModel { parameters -> RestoreProcessViewModel(get(), parameters.get()) }
 
         // Dashboard, updates and about screens
         viewModelOf(::DashboardViewModel)
