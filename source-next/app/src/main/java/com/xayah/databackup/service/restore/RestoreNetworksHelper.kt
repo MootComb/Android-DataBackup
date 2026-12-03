@@ -1,5 +1,6 @@
 package com.xayah.databackup.service.restore
 
+import android.app.ActivityManagerHidden
 import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiConfigurationHidden
 import android.net.wifi.WifiManagerHidden
@@ -26,6 +27,7 @@ internal class RestoreNetworksHelper(private val mWifiManager: WifiManagerHidden
     @WorkerThread
     fun restore(
         content: String,
+        userId: Int,
         networkIds: List<String>,
         callback: RestoreProgressCallback,
     ): List<String> {
@@ -51,7 +53,7 @@ internal class RestoreNetworksHelper(private val mWifiManager: WifiManagerHidden
             val result = restoreRecord(recordId, callback) {
                 val variants = prepared.getOrThrow()
                 variants.forEachIndexed { index, config ->
-                    val id = mWifiManager.addNetwork(config)
+                    val id = mWifiManager.addNetworkForUser(userId, config)
                     check(id >= 0) { "Failed to add Wi-Fi configuration $index" }
                     check(mWifiManager.enableNetwork(id, false)) { "Failed to enable Wi-Fi configuration $index" }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -88,11 +90,23 @@ internal class RestoreNetworksHelper(private val mWifiManager: WifiManagerHidden
             val records = requireNotNull(Moshi.Builder().build().adapter<List<Network>>().fromJson(content)) {
                 "Missing Wi-Fi records"
             }
-            val recordsById = records.mapIndexed { index, network -> "network:$index" to network }.toMap()
+            val recordsById = records.mapIndexed { index, network -> RestoreRecordId.getNetworkId(index) to network }.toMap()
             return networkIds.distinct().associateWith { id ->
                 val record = requireNotNull(recordsById[id]) { "Unknown Wi-Fi record" }
                 listOfNotNull(record.config1, record.config2)
             }
         }
     }
+}
+
+internal fun requireWifiUser(userId: Int) {
+    check(userId == ActivityManagerHidden.getCurrentUser()) { "Wi-Fi records require the foreground Android user" }
+}
+
+internal fun WifiManagerHidden.addNetworkForUser(userId: Int, config: WifiConfiguration): Int {
+    requireWifiUser(userId)
+    check(userId == 0 || config.castTo<WifiConfigurationHidden>().shared) {
+        "Cannot create a private secondary-user network as root"
+    }
+    return addNetwork(config)
 }

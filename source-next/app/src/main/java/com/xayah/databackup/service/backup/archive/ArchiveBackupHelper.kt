@@ -1,5 +1,7 @@
 package com.xayah.databackup.service.backup.archive
 
+import android.os.Process
+import android.os.UserHandleHidden
 import com.xayah.databackup.entity.BackupBackendType
 import com.xayah.databackup.entity.backup.BackupCategory
 import com.xayah.databackup.entity.backup.BackupEvent
@@ -10,6 +12,7 @@ import com.xayah.databackup.entity.backup.BackupSkippedSource
 import com.xayah.databackup.entity.backup.BackupSourceCategory
 import com.xayah.databackup.entity.backup.BackupStage
 import com.xayah.databackup.rootservice.RemoteRootService
+import com.xayah.databackup.service.archive.ArchiveRecordPaths
 import com.xayah.databackup.service.backup.BackupHelper
 import com.xayah.databackup.service.backup.BackupMetadataHelper
 import com.xayah.databackup.service.backup.BackupMmsSourceHelper
@@ -34,6 +37,8 @@ class ArchiveBackupHelper(
         check(request.backendType == BackupBackendType.Archive) { "Archive backup requires an Archive destination" }
         val selection = request.getSelection()
         val backupPath = selection.config.path
+        val recordUserId = UserHandleHidden.getUserId(Process.myUid())
+        val recordPaths = ArchiveRecordPaths.getRelativePaths(recordUserId)
         var hasFailures = false
         val skippedSources = mutableListOf<BackupSkippedSource>()
         onEvent(BackupEvent.StageChanged(BackupStage.WriteBackup))
@@ -51,30 +56,20 @@ class ArchiveBackupHelper(
             hasFailures = true
             onEvent(BackupEvent.CategoryCompleted(BackupCategory.Files, BackupOutcome.Unprocessed))
         }
-        val categories = buildList {
-            if (selection.networks != null) {
-                add(BackupCategory.Networks)
-            }
-            if (selection.contacts != null) {
-                add(BackupCategory.Contacts)
-            }
-            if (selection.callLogs != null) {
-                add(BackupCategory.CallLogs)
-            }
-            if (selection.sms != null || selection.mms != null) {
-                add(BackupCategory.Messages)
-            }
-        }
-        for (category in categories) {
+        for (category in selection.getSelectedRecordCategories()) {
             currentCoroutineContext().ensureActive()
             onEvent(BackupEvent.CategoryStarted(category))
             val isCompleted = runCatching {
-                mMetadataHelper.writeFiles(backupPath, mSerializationHelper.serializeCategory(selection, category))
+                RemoteRootService.requireBackupAccessForCurrentUser(listOf(category))
+                val files = mSerializationHelper.serializeCategory(selection, category).map { file ->
+                    file.copy(relativePath = recordPaths.getValue(file.relativePath))
+                }
+                mMetadataHelper.writeFiles(backupPath, files)
                 var hasAttachmentFailures = false
                 if (category == BackupCategory.Messages) {
                     val sources = mMmsHelper.getSources(selection.mms.orEmpty())
                     hasAttachmentFailures = sources.failedRecordIds.isNotEmpty()
-                    val attachmentsPath = PathHelper.getBackupAppPartsDir(PathHelper.getBackupMessagesDir(backupPath))
+                    val attachmentsPath = ArchiveRecordPaths.getMmsAttachmentsDir(backupPath, recordUserId)
                     check(RemoteRootService.mkdirs(attachmentsPath)) { "Cannot create attachment directory" }
                     for (sourcePath in sources.paths) {
                         currentCoroutineContext().ensureActive()
