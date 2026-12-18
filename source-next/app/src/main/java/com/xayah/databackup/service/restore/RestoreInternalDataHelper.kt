@@ -15,7 +15,7 @@ import java.io.File
 
 /**
  * Restores internal app data in place without rollback.
- * The caller must serialize restores and provide a callback to stop the app.
+ * The caller must serialize restores and provide a callback to stop the app and wait for exit.
  * Keeps system-created data roots and repairs directory metadata after restoration,
  * including when extraction fails.
  *
@@ -39,7 +39,7 @@ internal class RestoreInternalDataHelper {
         sources: Map<Boolean, String>,
         sourceUid: (String) -> Int,
         extract: suspend (String, File) -> Unit,
-        stopApp: () -> Unit,
+        stopAppAndWait: () -> Unit,
     ) {
         val plan = sources.map { (isCe, path) ->
             val targetPath = if (isCe) app.castTo<ApplicationInfoHidden>().credentialProtectedDataDir else app.deviceProtectedDataDir
@@ -51,8 +51,9 @@ internal class RestoreInternalDataHelper {
             // Require it to exist instead of recreating it with mkdirs().
             RestoreEntry(path, target, isCe, sourceUid(path))
         }
-        stopApp()
         plan.forEach { entry ->
+            // The guard session can end during extraction, so recheck it before restoring each directory.
+            stopAppAndWait()
             val target = entry.targetDir
             // Record the filesystem device ID so cleanup can reject entries on another filesystem.
             val device = Os.lstat(target.path).st_dev
